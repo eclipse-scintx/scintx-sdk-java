@@ -1,0 +1,29 @@
+# Third-party dependencies of the Eclipse SCINTX Java SDK
+#
+# Runtime dependencies are listed with their license. Test and build tools
+# are listed separately because they are not distributed with the jar.
+#
+# Runtime
+#
+maven/mavencentral/com.fasterxml.jackson.core/jackson-databind/2.18.3 | Apache-2.0
+maven/mavencentral/com.fasterxml.jackson.core/jackson-core/2.18.3 | Apache-2.0 (via jackson-databind)
+maven/mavencentral/com.fasterxml.jackson.core/jackson-annotations/2.18.3 | Apache-2.0 (via jackson-databind)
+#
+# Jackson Core embeds FastDoubleParser. Its META-INF/FastDoubleParser-NOTICE
+# identifies MIT content and derived sources. Check that notice together with
+# FastDoubleParser-LICENSE and thirdparty-LICENSE during IP review.
+#
+# Build and test execution only (pom.xml)
+#
+maven/mavencentral/org.apache.maven.plugins/maven-compiler-plugin/3.14.0 | Apache-2.0
+maven/mavencentral/org.apache.maven.plugins/maven-surefire-plugin/3.5.3 | Apache-2.0
+maven/mavencentral/org.apache.maven.plugins/maven-shade-plugin/3.6.0 | Apache-2.0
+maven/mavencentral/org.jacoco/jacoco-maven-plugin/0.8.13 | EPL-2.0
+#
+# Test only (pom.xml, scope test)
+#
+maven/mavencentral/org.junit.jupiter/junit-jupiter/5.11.4 | EPL-2.0
+#
+# Source generation only. The CLI and its bundled dependencies are not shipped.
+#
+maven/mavencentral/org.openapitools/openapi-generator-cli/7.28.0 | Apache-2.0
