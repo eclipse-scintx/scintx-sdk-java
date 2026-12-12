@@ -1,0 +1,23 @@
+{{! Copyright (c) 2026 Contributors to the Eclipse Foundation }}
+{{! SPDX-License-Identifier: EPL-2.0 }}
+{{#isArray}}
+array({{#items}}{{#isModel}}{{dataType}}::new{{/isModel}}{{#isString}}TEXT{{/isString}}{{/items}})
+{{/isArray}}
+{{#isMap}}
+map({{#items}}{{dataType}}::new{{/items}})
+{{/isMap}}
+{{^isContainer}}
+{{! Model references are objects, even when a oneOf schema is inferred as nullable. }}
+{{#isModel}}{{dataType}}::new{{/isModel}}
+{{! The selected response models use untyped const only for schemaVersion. }}
+{{#isAnyType}}TEXT{{/isAnyType}}
+{{#isString}}
+{{#isNullable}}nullable(TEXT){{/isNullable}}{{^isNullable}}TEXT{{/isNullable}}
+{{/isString}}
+{{#isDateTime}}
+{{#isNullable}}nullable(TEXT){{/isNullable}}{{^isNullable}}TEXT{{/isNullable}}
+{{/isDateTime}}
+{{#isInteger}}INTEGER{{/isInteger}}
+{{#isBoolean}}BOOLEAN{{/isBoolean}}
+{{#isFreeFormObject}}OBJECT{{/isFreeFormObject}}
+{{/isContainer}}

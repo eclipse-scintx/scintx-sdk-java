@@ -1,0 +1,17 @@
+# Maven
+target/
+
+# Local configuration and credentials
+.reference/
+*.env
+.env.*
+!.env.example
+
+# Editors and operating systems
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+.DS_Store

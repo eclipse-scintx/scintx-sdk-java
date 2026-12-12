@@ -1,0 +1,32 @@
+// Copyright (c) 2026 Contributors to the Eclipse Foundation
+// SPDX-License-Identifier: EPL-2.0
+// Generated from the SCINTX gateway OpenAPI document. Do not edit.
+package org.eclipse.scintx.sdk;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.math.BigInteger;
+import java.util.List;
+import java.util.Map;
+import org.eclipse.scintx.sdk.ScintxClient.ProtocolException;
+
+final class GeneratedModels {
+    private GeneratedModels() {
+    }
+{{#models}}
+{{#model}}
+
+    static final class {{classname}} extends WireModel {
+{{#vars}}
+        final {{{dataType}}} {{name}};
+{{/vars}}
+
+        {{classname}}(JsonNode raw) throws ProtocolException {
+            super(raw);
+{{#vars}}
+            {{name}} = {{#required}}required{{/required}}{{^required}}optional{{/required}}("{{baseName}}", {{#lambda.trim}}{{>decoder}}{{/lambda.trim}});
+{{/vars}}
+        }
+    }
+{{/model}}
+{{/models}}
+}
