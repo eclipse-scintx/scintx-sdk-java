@@ -1,0 +1,77 @@
+// Copyright (c) 2026 Contributors to the Eclipse Foundation
+// SPDX-License-Identifier: EPL-2.0
+// Generated from the SCINTX gateway OpenAPI document. Do not edit.
+package org.eclipse.scintx.sdk;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.io.IOException;
+import java.net.URLEncoder;
+import java.net.http.HttpRequest.BodyPublisher;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import org.eclipse.scintx.sdk.ScintxClient.ProtocolException;
+import org.eclipse.scintx.sdk.WireModel.Decoder;
+
+final class GeneratedOperations {
+    @FunctionalInterface
+    interface Transport {
+        HttpResponse<byte[]> send(String method, String path, BodyPublisher body, String mediaType,
+                long end) throws IOException, InterruptedException;
+    }
+
+    // Check the operation's expected success status before decoding its body.
+    record Response<T>(HttpResponse<byte[]> raw, int status, Decoder<T> decoder) {
+        JsonNode object() throws ProtocolException {
+            return GatewayJson.parse(raw, status);
+        }
+
+        T decode() throws ProtocolException {
+            return decoder.read(object());
+        }
+    }
+
+    private final Transport transport;
+
+    GeneratedOperations(Transport transport) {
+        this.transport = transport;
+    }
+
+    private static String expand(String path, String key, String value) {
+        var encoded = URLEncoder.encode(value, StandardCharsets.UTF_8);
+        return path.replace("{" + key + "}", encoded.replace("+", "%20").replace(".", "%2E"));
+    }
+{{#apiInfo}}
+{{#apis}}
+{{#operations}}
+{{#operation}}
+{{#hasPathParams}}
+
+    static String {{operationId}}Path({{#pathParams}}{{dataType}} {{paramName}}{{^-last}}, {{/-last}}{{/pathParams}}) {
+        var path = "{{{path}}}";
+{{#pathParams}}
+        path = expand(path, "{{baseName}}", {{paramName}});
+{{/pathParams}}
+        return path;
+    }
+{{/hasPathParams}}
+
+    Response<GeneratedModels.{{returnType}}> {{operationId}}({{#pathParams}}{{dataType}} {{paramName}}, {{/pathParams}}{{#bodyParam}}BodyPublisher body, String type, {{/bodyParam}}long end)
+            throws IOException, InterruptedException {
+{{#hasPathParams}}
+        var path = {{operationId}}Path({{#pathParams}}{{paramName}}{{^-last}}, {{/-last}}{{/pathParams}});
+{{/hasPathParams}}
+{{^hasPathParams}}
+        var path = "{{{path}}}";
+{{/hasPathParams}}
+        var response = transport.send("{{httpMethod}}", path, {{#bodyParam}}body, type{{/bodyParam}}{{^bodyParam}}null, ""{{/bodyParam}}, end);
+{{#responses}}
+{{#is2xx}}
+        return new Response<>(response, {{code}}, GeneratedModels.{{dataType}}::new);
+{{/is2xx}}
+{{/responses}}
+    }
+{{/operation}}
+{{/operations}}
+{{/apis}}
+{{/apiInfo}}
+}
