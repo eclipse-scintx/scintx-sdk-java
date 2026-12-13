@@ -36,11 +36,14 @@ which is separate from the generator and its schema checks.
 out=$(mktemp -d)
 bash scripts/generate.sh --spec "$SCINTX_SPEC" --output-dir "$out"
 bash scripts/generate.sh --spec "$SCINTX_SPEC" --output-dir "$out" --check
+bash tests/codegen/verify-bindings.sh "$SCINTX_SPEC" "$out"
 ```
 
 The script verifies [both checksums](codegen/inputs.sha256) and runs the
 [configured generator](openapi-generator.json) with the SDK's
 [templates](codegen/). It checks each generated response decoder against
 the pinned schema. The second command compares a fresh run with the first.
+The last command checks that the verifier rejects changes to required and
+optional fields, including missing, extra and duplicate decoder calls.
 
 [Eclipse contribution guide](CONTRIBUTING.md) · [EPL-2.0 license](LICENSE)
