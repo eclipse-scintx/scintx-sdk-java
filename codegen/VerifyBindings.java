@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -21,15 +22,23 @@ final class VerifyBindings {
             "static final class (\\w+) extends WireModel \\{(.*?)\\n    \\}", Pattern.DOTALL);
     private static final Pattern FIELD = Pattern
             .compile("= (required|optional)\\(\"([^\"]+)\", ([^;]+)\\);");
-    private final Map<String, Map<String, String>> models = new HashMap<>();
+    private record Field(boolean required, String decoder) {
+    }
+
+    private final Map<String, Map<String, Field>> models = new HashMap<>();
 
     private VerifyBindings(String output) {
         var model = MODEL.matcher(output);
         while (model.find()) {
-            var fields = new HashMap<String, String>();
+            var fields = new HashMap<String, Field>();
             var field = FIELD.matcher(model.group(2));
             while (field.find()) {
-                fields.put(field.group(2), field.group(3));
+                String name = field.group(2);
+                var binding = new Field("required".equals(field.group(1)), field.group(3));
+                if (fields.putIfAbsent(name, binding) != null) {
+                    throw new IllegalArgumentException(
+                            "Duplicate field " + model.group(1) + "." + name);
+                }
             }
             models.put(model.group(1), fields);
         }
@@ -41,10 +50,19 @@ final class VerifyBindings {
             throw new IllegalArgumentException("Unmapped response model " + name);
         }
         var properties = schema.required("properties");
+        if (fields.size() != properties.size()) {
+            throw new IllegalArgumentException("Field count mismatch for " + name);
+        }
+        var required = new HashSet<String>();
+        schema.path("required").forEach(field -> required.add(field.asText()));
         properties.fieldNames().forEachRemaining(field -> {
-            String decoder = fields.get(field);
-            if (decoder == null || !supports(properties.required(field), decoder)) {
+            var binding = fields.get(field);
+            if (binding == null || !supports(properties.required(field), binding.decoder())) {
                 throw new IllegalArgumentException("Unsupported decoder for " + name + "." + field);
+            }
+            if (binding.required() != required.contains(field)) {
+                throw new IllegalArgumentException(
+                        "Requiredness mismatch for " + name + "." + field);
             }
         });
     }
