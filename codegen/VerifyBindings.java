@@ -43,7 +43,9 @@ final class VerifyBindings {
                             "Duplicate field " + model.group(1) + "." + name);
                 }
             }
-            models.put(model.group(1), fields);
+            if (models.putIfAbsent(model.group(1), fields) != null) {
+                throw new IllegalArgumentException("Duplicate model " + model.group(1));
+            }
         }
     }
 

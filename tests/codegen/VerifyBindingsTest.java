@@ -92,12 +92,15 @@ final class VerifyBindingsTest {
 
     public static void main(String[] args) throws Exception {
         var spec = new ObjectMapper().readTree(Path.of(args[0]).toFile());
-        var test = new VerifyBindingsTest(spec, Files.readString(Path.of(args[1])));
+        var models = Files.readString(Path.of(args[1]));
+        var test = new VerifyBindingsTest(spec, models);
         for (var name : List.of("Submission", "ProviderReport", "AggregateReport",
                 "PolicyReport")) {
             test.schemaVersion(name);
         }
         test.probe("/healthz", "HealthResponse"); // probe-health
         test.probe("/readyz", "ReadyResponse"); // probe-ready
+        var duplicate = "    static final class Submission extends WireModel {\n    }\n";
+        new VerifyBindingsTest(spec, duplicate + models).reject(spec, "Duplicate model Submission");
     }
 }
