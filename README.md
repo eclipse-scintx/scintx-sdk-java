@@ -46,6 +46,8 @@ the pinned schema. The second command compares a fresh run with the first.
 The last command checks that the verifier rejects changes to required and
 optional fields, including missing, extra and duplicate decoder calls. It
 also checks that each versioned model requires the string constant `"1"`
-whether or not the schema specifies `type: string`.
+whether or not the schema specifies `type: string`. The health and readiness
+checks require both GET operations and verify their JSON response models
+for HTTP 200.
 
 [Eclipse contribution guide](CONTRIBUTING.md) · [EPL-2.0 license](LICENSE)

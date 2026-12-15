@@ -69,6 +69,27 @@ final class VerifyBindingsTest {
         reject(changed, message);
     }
 
+    private void probe(String route, String model) {
+        var changed = spec.deepCopy();
+        var node = (ObjectNode) changed.get("paths");
+        var message = "Invalid GET " + route + " 200 application/json response schema";
+        for (var key : List.of(route, "get", "responses", "200", "content", "application/json",
+                "schema", "properties")) {
+            var child = node.remove(key);
+            reject(changed, message);
+            node.set(key, child);
+            node = (ObjectNode) child;
+        }
+        var operation = (ObjectNode) changed.get("paths").get(route).get("get");
+        var id = operation.remove("operationId");
+        reject(changed, message);
+        operation.put("operationId", "other");
+        reject(changed, message);
+        operation.set("operationId", id);
+        node.putObject("status").put("type", "boolean");
+        reject(changed, "Unsupported decoder for " + model + ".status");
+    }
+
     public static void main(String[] args) throws Exception {
         var spec = new ObjectMapper().readTree(Path.of(args[0]).toFile());
         var test = new VerifyBindingsTest(spec, Files.readString(Path.of(args[1])));
@@ -76,5 +97,7 @@ final class VerifyBindingsTest {
                 "PolicyReport")) {
             test.schemaVersion(name);
         }
+        test.probe("/healthz", "HealthResponse"); // probe-health
+        test.probe("/readyz", "ReadyResponse"); // probe-ready
     }
 }
