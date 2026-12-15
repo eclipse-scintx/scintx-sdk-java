@@ -20,6 +20,7 @@ final class VerifyBindings {
     private static final Set<String> HANDWRITTEN = Set.of("SubmissionCreate", "ProblemDetails");
     private static final Set<String> VERSIONED = Set.of("Submission", "ProviderReport",
             "AggregateReport", "PolicyReport");
+    private static final String RESPONSE_SCHEMA = "/responses/200/content/application~1json/schema";
     private static final Pattern MODEL = Pattern.compile(
             "static final class (\\w+) extends WireModel \\{(.*?)\\n    \\}", Pattern.DOTALL);
     private static final Pattern FIELD = Pattern
@@ -142,6 +143,17 @@ final class VerifyBindings {
         verify(spec, Files.readString(Path.of(args[1])));
     }
 
+    private static void requireProbe(JsonNode paths, String route, String id) {
+        var operation = paths.path(route).path("get");
+        var schema = operation.at(RESPONSE_SCHEMA);
+        if (!id.equals(operation.path("operationId").textValue())
+                || !"object".equals(schema.path("type").textValue())
+                || !schema.path("properties").isObject() || schema.path("properties").isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Invalid GET " + route + " 200 application/json response schema");
+        }
+    }
+
     static void verify(JsonNode spec, String output) {
         var schemas = spec.required("components").required("schemas");
         verifySchemaVersions(schemas);
@@ -151,9 +163,12 @@ final class VerifyBindings {
                 bindings.verify(name, schemas.required(name));
             }
         });
-        for (var path : spec.required("paths")) {
+        var paths = spec.path("paths");
+        requireProbe(paths, "/healthz", "health");
+        requireProbe(paths, "/readyz", "ready");
+        for (var path : paths) {
             var operation = path.path("get");
-            var response = operation.at("/responses/200/content/application~1json/schema");
+            var response = operation.at(RESPONSE_SCHEMA);
             if (response.has("properties")) {
                 var id = operation.required("operationId").asText();
                 bindings.verify(Character.toUpperCase(id.charAt(0)) + id.substring(1) + "Response",
