@@ -10,8 +10,14 @@ jar=${OPENAPI_GENERATOR_JAR:?Set OPENAPI_GENERATOR_JAR}
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
+javac -encoding UTF-8 -cp "$jar" -d "$tmp" codegen/VerifyBindings.java tests/codegen/VerifyBindingsTest.java
+classpath="$tmp:$jar"
+if command -v cygpath >/dev/null; then
+    classpath="$(cygpath -w "$tmp");$(cygpath -w "$jar")"
+fi
+
 verify() {
-    java -Dfile.encoding=UTF-8 -cp "$jar" codegen/VerifyBindings.java "$spec" "$1"
+    java -Dfile.encoding=UTF-8 -cp "$classpath" VerifyBindings "$spec" "$1"
 }
 
 reject() {
@@ -24,6 +30,7 @@ reject() {
 }
 
 verify "$models"
+java -Dfile.encoding=UTF-8 -cp "$classpath" VerifyBindingsTest "$spec" "$models"
 reject 's/required("retryable"/optional("retryable"/' 'Requiredness mismatch'
 reject 's/optional("reason"/required("reason"/' 'Requiredness mismatch'
 reject '/= required("retryable"/d' 'Field count mismatch'

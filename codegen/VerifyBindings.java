@@ -18,6 +18,8 @@ import java.util.regex.Pattern;
 final class VerifyBindings {
     // The client builds request bodies and handles HTTP problems separately.
     private static final Set<String> HANDWRITTEN = Set.of("SubmissionCreate", "ProblemDetails");
+    private static final Set<String> VERSIONED = Set.of("Submission", "ProviderReport",
+            "AggregateReport", "PolicyReport");
     private static final Pattern MODEL = Pattern.compile(
             "static final class (\\w+) extends WireModel \\{(.*?)\\n    \\}", Pattern.DOTALL);
     private static final Pattern FIELD = Pattern
@@ -44,6 +46,27 @@ final class VerifyBindings {
         }
     }
 
+    private static Set<String> requiredFields(JsonNode schema) {
+        var required = new HashSet<String>();
+        schema.path("required").forEach(field -> required.add(field.textValue()));
+        return required;
+    }
+
+    private static void verifySchemaVersions(JsonNode schemas) {
+        // The runtime accepts only "1" for both typed and untyped constants.
+        for (var name : VERSIONED) {
+            var schema = schemas.path(name);
+            var version = schema.at("/properties/schemaVersion");
+            if (!"1".equals(version.path("const").textValue())
+                    || (version.has("type") && !"string".equals(version.get("type").textValue()))
+                    || !schema.path("required").isArray()
+                    || !requiredFields(schema).contains("schemaVersion")) {
+                throw new IllegalArgumentException("Invalid schemaVersion for " + name
+                        + ": expected required string constant \"1\"");
+            }
+        }
+    }
+
     private void verify(String name, JsonNode schema) {
         var fields = models.get(name);
         if (fields == null || !schema.path("properties").isObject()) {
@@ -53,8 +76,7 @@ final class VerifyBindings {
         if (fields.size() != properties.size()) {
             throw new IllegalArgumentException("Field count mismatch for " + name);
         }
-        var required = new HashSet<String>();
-        schema.path("required").forEach(field -> required.add(field.asText()));
+        var required = requiredFields(schema);
         properties.fieldNames().forEachRemaining(field -> {
             var binding = fields.get(field);
             if (binding == null || !supports(properties.required(field), binding.decoder())) {
@@ -80,7 +102,7 @@ final class VerifyBindings {
         if (type.isArray()) {
             return nullableString(type, decoder);
         }
-        if (type.isMissingNode() && schema.path("const").asText().equals("1")) {
+        if (type.isMissingNode() && "1".equals(schema.path("const").textValue())) {
             return decoder.equals("TEXT");
         }
         return switch (type.asText()) {
@@ -117,8 +139,13 @@ final class VerifyBindings {
 
     public static void main(String[] args) throws Exception {
         var spec = new ObjectMapper().readTree(Path.of(args[0]).toFile());
+        verify(spec, Files.readString(Path.of(args[1])));
+    }
+
+    static void verify(JsonNode spec, String output) {
         var schemas = spec.required("components").required("schemas");
-        var bindings = new VerifyBindings(Files.readString(Path.of(args[1])));
+        verifySchemaVersions(schemas);
+        var bindings = new VerifyBindings(output);
         schemas.fieldNames().forEachRemaining(name -> {
             if (!HANDWRITTEN.contains(name)) {
                 bindings.verify(name, schemas.required(name));

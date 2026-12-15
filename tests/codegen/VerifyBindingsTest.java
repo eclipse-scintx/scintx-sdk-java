@@ -1,0 +1,80 @@
+// Copyright (c) 2026 Contributors to the Eclipse Foundation
+// SPDX-License-Identifier: EPL-2.0
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+/** Verify generated models against changed input schemas. */
+final class VerifyBindingsTest {
+    private final JsonNode spec;
+    private final String models;
+
+    private VerifyBindingsTest(JsonNode spec, String models) {
+        this.spec = spec;
+        this.models = models;
+    }
+
+    private void reject(JsonNode changed, String message) {
+        try {
+            VerifyBindings.verify(changed, models);
+        } catch (IllegalArgumentException error) {
+            if (error.getMessage().contains(message)) {
+                return;
+            }
+            throw error;
+        }
+        throw new AssertionError("Expected " + message);
+    }
+
+    // schema-version
+    private void schemaVersion(String name) {
+        var changed = spec.deepCopy();
+        var schema = (ObjectNode) changed.at("/components/schemas/" + name);
+        var properties = (ObjectNode) schema.get("properties");
+        var version = (ObjectNode) properties.get("schemaVersion");
+        var message = "Invalid schemaVersion for " + name;
+        for (boolean typed : List.of(true, false)) {
+            if (typed) {
+                version.put("type", "string");
+            } else {
+                version.remove("type");
+            }
+            version.put("const", "1");
+            VerifyBindings.verify(changed, models);
+            version.put("const", "2");
+            reject(changed, message);
+            version.put("const", 1);
+            reject(changed, message);
+            version.remove("const");
+            reject(changed, message);
+        }
+        version.put("const", "1").put("type", "integer");
+        reject(changed, message);
+        version.remove("type");
+        var required = schema.remove("required");
+        reject(changed, message);
+        var optionalVersion = schema.putArray("required");
+        for (var field : required) {
+            if (!"schemaVersion".equals(field.textValue())) {
+                optionalVersion.add(field);
+            }
+        }
+        reject(changed, message);
+        schema.set("required", required);
+        properties.remove("schemaVersion");
+        reject(changed, message);
+    }
+
+    public static void main(String[] args) throws Exception {
+        var spec = new ObjectMapper().readTree(Path.of(args[0]).toFile());
+        var test = new VerifyBindingsTest(spec, Files.readString(Path.of(args[1])));
+        for (var name : List.of("Submission", "ProviderReport", "AggregateReport",
+                "PolicyReport")) {
+            test.schemaVersion(name);
+        }
+    }
+}
