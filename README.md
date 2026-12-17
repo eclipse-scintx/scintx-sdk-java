@@ -24,26 +24,68 @@ The SDK uses a private JSON mapper for all gateway communication.
 Each call to `ScintxClient.jsonMapper()` returns an independent copy.
 Keep the copy for reuse when reading saved snapshots.
 
-## Configure the gateway
+## Evaluate a package
 
 Set `SCINTX_BASE_URL` to your gateway URL. If the gateway requires authentication,
-set `SCINTX_TOKEN` to its bearer token.
+set `SCINTX_TOKEN` to its bearer token. The example submits a package URL, waits
+for a terminal state and fetches the stored policy report.
 
 Bearer tokens require HTTPS by default, including on loopback. For a
-local test with a synthetic token and a trusted HTTP endpoint, read
-`SCINTX_ALLOW_INSECURE_HTTP` in your application. Opt in only when its value
-is `true`. This sends the token in cleartext. Keep the option disabled for
-real credentials. For an unauthenticated gateway, unset `SCINTX_TOKEN`.
-An empty token is invalid.
+local test with a synthetic token and a trusted HTTP endpoint, the
+example opts in only when `SCINTX_ALLOW_INSECURE_HTTP=true`. This sends
+the token in cleartext. Keep the option disabled for real credentials.
+For an unauthenticated gateway, unset `SCINTX_TOKEN`. An empty token is invalid.
 
-Pass the URL to `Config.builder(url)`, set the token and enable `allowInsecureHttp` only
-for the local test. Use that configuration to construct `ScintxClient`.
+Run this example after building the SDK with
+`java -cp target/scintx-sdk-0.0.1-all.jar examples/Assess.java`.
+
+```java
+import org.eclipse.scintx.sdk.Artifact.PurlArtifact;
+import org.eclipse.scintx.sdk.Config;
+import org.eclipse.scintx.sdk.ScintxClient;
+
+class Assess {
+    public static void main(String[] args) throws Exception {
+        var config = Config.builder(System.getenv("SCINTX_BASE_URL"))
+                .token(System.getenv("SCINTX_TOKEN")).allowInsecureHttp(
+                        Boolean.parseBoolean(System.getenv("SCINTX_ALLOW_INSECURE_HTTP")))
+                .build();
+        try (var client = new ScintxClient(config)) {
+            var result = client.assessments().evaluate(new PurlArtifact("pkg:npm/lodash@4.17.20"));
+            System.out.println(result.submission().id() + " " + result.submission().status());
+            for (var report : result.submission().reports()) {
+                var verdict = report.providerVerdict();
+                System.out
+                        .println(report.provider() + " " + (verdict != null ? verdict : "(none)"));
+            }
+            System.out.println(result.verdict() + " " + result.policyReport().evidenceStatus());
+        }
+    }
+}
+```
+
+Read the status and verdict separately. A completed scan can violate policy.
 
 ## Resume a submission
 
 A creation receipt must contain `submission-` followed by 32 lowercase
 hexadecimal digits. Treat an invalid receipt as an uncertain outcome and
 reconcile it before submitting again.
+
+To separate submission from polling, save the ID returned by
+`client.submissions().create(new PurlArtifact("pkg:npm/left-pad@1.3.0")).id()`.
+After a restart, use a configured client and the saved ID (`savedId`) to
+read the existing job. The aggregate report records provider selection, runs
+and normalized results. The policy report explains the verdict.
+
+```java
+var job = client.submissions().get(savedId);
+var snapshot = job.waitForCompletion();
+var evidence = job.fetchAggregateReport();
+var policy = job.fetchPolicyReport();
+System.out.println(snapshot.id() + " " + evidence.providerReports().size()
+        + " " + policy.policyVerdict());
+```
 
 Each explicit create sends one POST. The SDK accepts only HTTP 202 with
 a valid submission body. It uses the body's ID for all later requests.
