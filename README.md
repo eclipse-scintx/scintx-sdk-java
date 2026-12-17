@@ -275,4 +275,11 @@ additional response fields in `wire()` and preserves unfamiliar enum text.
 An unsupported lifecycle state stops polling and returns the snapshot in
 `UnsupportedStateException`.
 
+## Reference integration
+
+Run `bash tests/reference/run-integration.sh` to build the pinned gateway with
+Go and exercise the packaged SDK against recorded provider responses. The
+script requires Git, Python and the SDK build tools. An external Maven
+consumer resolves the regular JAR and its dependencies in isolation.
+
 [Eclipse contribution guide](CONTRIBUTING.md) | [EPL-2.0 license](LICENSE)
