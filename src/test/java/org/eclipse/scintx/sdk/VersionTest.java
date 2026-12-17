@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.Test;
 
-class ScintxTest {
+class VersionTest {
 
     @Test
     void versionMatchesTheMavenProject() {
