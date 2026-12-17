@@ -24,6 +24,21 @@ The SDK uses a private JSON mapper for all gateway communication.
 Each call to `ScintxClient.jsonMapper()` returns an independent copy.
 Keep the copy for reuse when reading saved snapshots.
 
+## Configure the gateway
+
+Set `SCINTX_BASE_URL` to your gateway URL. If the gateway requires authentication,
+set `SCINTX_TOKEN` to its bearer token.
+
+Bearer tokens require HTTPS by default, including on loopback. For a
+local test with a synthetic token and a trusted HTTP endpoint, read
+`SCINTX_ALLOW_INSECURE_HTTP` in your application. Opt in only when its value
+is `true`. This sends the token in cleartext. Keep the option disabled for
+real credentials. For an unauthenticated gateway, unset `SCINTX_TOKEN`.
+An empty token is invalid.
+
+Pass the URL to `Config.builder(url)`, set the token and enable `allowInsecureHttp` only
+for the local test. Use that configuration to construct `ScintxClient`.
+
 ## Resume a submission
 
 A creation receipt must contain `submission-` followed by 32 lowercase
@@ -104,6 +119,61 @@ known ID with `get`. A local wait ending leaves the gateway job running.
 `evaluate` reads the stored policy report and rejects a mismatch with
 the embedded report.
 Consumer callback exceptions pass through unchanged.
+
+## Request limits
+
+`Config.local(url)` uses a 10-second request timeout and up to two GET
+retries for transport failures or HTTP 429, 502, 503 and 504. Retries
+share the request budget. The SDK honors numeric and HTTP-date
+`Retry-After` hints. Pending policy reads use a one-second fallback.
+Use `Config.builder(url).uploadTimeout(Duration.ofSeconds(60)).build()`
+for longer uploads. The upload timeout defaults to the request timeout.
+The client closes its own HTTP client where supported (JDK 21 and later).
+A supplied HTTP client always remains the caller's responsibility.
+
+Assessments use a single 30-second deadline by default across submission,
+polling and the final policy read. Set `WaitOptions` to accommodate a slow
+upload. Polling starts at 150 ms and backs off to two seconds.
+`PollTimeoutException` identifies an expired wait. A shorter request
+budget can expire first. Interrupt the calling thread to cancel a wait.
+If the deadline wins after a terminal read, the timeout carries the last
+validated submission and the completion callback does not run.
+An interrupted in-flight POST restores the thread's interrupt flag.
+
+Successful responses are limited to 16 MiB. Malformed or oversized error
+bodies (over 8 KiB) yield a synthetic `http_error` with the HTTP status.
+The SDK keeps the caller's upload stream open. Use a fresh stream for
+each intentional submission. Content filenames use `%22` for quotes.
+
+Use the gateway verdict and evidence status when making a decision.
+Severity filters count recognized levels only. Inspect `wire()` for
+unfamiliar values before treating an empty result as evidence of safety.
+
+### Reader and recovery guarantees
+
+Polling starts at 150 ms and backs off to a maximum of 2 seconds.
+The default request timeout is 10 seconds, including up to two GET retries.
+Uploads inherit that timeout. The default assessment deadline is 30 seconds.
+A retry hint must be one to six decimal digits or a canonical GMT date
+such as `Sun, 06 Nov 1994 08:49:37 GMT`. If the next delay cannot fit,
+the original GET failure is returned. Creation is never retried.
+
+A failed wait preserves the known submission ID even before the first read.
+After a successful observation, the last validated snapshot is also available.
+An error without a usable problem title receives `http_error` and the HTTP
+status. Nonempty UTF-8 text up to 8 KiB is retained as `detail`. Treat it as
+untrusted and potentially sensitive. Oversized diagnostics are discarded.
+
+Responses must contain valid UTF-8 JSON and the required fields. Health
+requires string values for `status`, `instanceId` and `version`. Readiness
+requires the first two. Active submissions cannot carry terminal fields.
+New fields and unfamiliar enum values are preserved. Individual checks
+retain their reported findings. Only evaluated checks contribute to
+aggregate findings and severity counts.
+
+Edits to a returned snapshot cannot change subsequent SDK decisions.
+Java returns defensive copies. The JSON tree retains wide integers.
+An exact conversion outside a typed accessor's range can throw.
 
 ## Verify the generated client
 
