@@ -6,11 +6,11 @@
     "hideGenerationTimestamp": true
   },
   "typeMappings": {
+    "AnyType": "String",
     "DateTime": "String",
     "integer": "BigInteger",
     "object": "JsonNode",
-    "set": "List",
-    "AnyType": "String"
+    "set": "List"
   },
   "inlineSchemaNameMappings": {
     "health_200_response": "HealthResponse",
