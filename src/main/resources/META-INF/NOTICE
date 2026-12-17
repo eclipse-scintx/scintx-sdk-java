@@ -1,0 +1,9 @@
+# Provenance
+
+Original SDK implementation for integration with Eclipse SCINTX under EPL-2.0.
+The SCINTX gateway OpenAPI document is the source for the generated bindings.
+Synthetic conformance fixtures are in `tests/fixtures/m2`.
+
+AI assistance: Source, tests and documentation were developed with OpenAI Codex.
+Human review is required before an Eclipse contribution. Third-party runtime
+dependencies retain their own licenses.
