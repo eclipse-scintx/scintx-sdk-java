@@ -22,32 +22,28 @@ mixing that JAR with another copy of Jackson.
 
 ## Verify binding generation
 
-Use Bash, JDK 17 and the
+Use Bash, JDK 17, and the
 [OpenAPI Generator CLI 7.28.0 JAR](https://repo.maven.apache.org/maven2/org/openapitools/openapi-generator-cli/7.28.0/openapi-generator-cli-7.28.0.jar).
 
-From this checkout, set `SCINTX_SPEC` to the matching gateway
-`openapi/scintx.openapi.yaml` file and `OPENAPI_GENERATOR_JAR` to the
-downloaded JAR.
+Export `OPENAPI_GENERATOR_JAR` with the path to the downloaded JAR.
+This checkout includes an [offline copy](codegen/scintx.openapi.yaml) of the
+[gateway OpenAPI document](https://github.com/eclipse-scintx/scintx/blob/9b540673d9b9d8d069ba841a85b24f0a90b28551/openapi/scintx.openapi.yaml)
+under EPL-2.0.
 
-Generate into a temporary directory. The bindings use the client runtime,
-which is separate from the generator and its schema checks.
+Generate into a temporary directory and compare the output with a fresh run.
+The bindings depend on the SDK client runtime. Keep these preview files
+outside the package build.
 
 ```sh
 out=$(mktemp -d)
-bash scripts/generate.sh --spec "$SCINTX_SPEC" --output-dir "$out"
-bash scripts/generate.sh --spec "$SCINTX_SPEC" --output-dir "$out" --check
-bash tests/codegen/verify-bindings.sh "$SCINTX_SPEC" "$out"
+bash scripts/generate.sh --spec codegen/scintx.openapi.yaml --output-dir "$out"
+bash scripts/generate.sh --spec codegen/scintx.openapi.yaml --output-dir "$out" --check
+bash tests/codegen/check-models.sh codegen/scintx.openapi.yaml "$out"
 ```
 
-The script verifies [both checksums](codegen/inputs.sha256) and runs the
+The last command tests the model checker against the generated output.
+The generator verifies [both checksums](codegen/inputs.sha256) and runs the
 [configured generator](openapi-generator.json) with the SDK's
-[templates](codegen/). It checks each generated response decoder against
-the pinned schema. The second command compares a fresh run with the first.
-The last command checks that the verifier rejects changes to required and
-optional fields, including missing, extra and duplicate decoder calls. It
-also checks that each versioned model requires the string constant `"1"`
-whether or not the schema specifies `type: string`. The health and readiness
-checks require both GET operations and verify their JSON response models
-for HTTP 200.
+[templates](codegen/).
 
-[Eclipse contribution guide](CONTRIBUTING.md) · [EPL-2.0 license](LICENSE)
+[Eclipse contribution guide](CONTRIBUTING.md) | [EPL-2.0 license](LICENSE)

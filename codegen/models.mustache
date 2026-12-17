@@ -7,7 +7,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigInteger;
 import java.util.List;
 import java.util.Map;
-import org.eclipse.scintx.sdk.ScintxClient.ProtocolException;
 
 final class GeneratedModels {
     private GeneratedModels() {
@@ -23,7 +22,7 @@ final class GeneratedModels {
         {{classname}}(JsonNode raw) throws ProtocolException {
             super(raw);
 {{#vars}}
-            {{name}} = {{#required}}required{{/required}}{{^required}}optional{{/required}}("{{baseName}}", {{#lambda.trim}}{{>decoder}}{{/lambda.trim}});
+            {{name}} = {{#required}}required{{/required}}{{^required}}optional{{/required}}("{{baseName}}", {{#lambda.trim}}{{>field}}{{/lambda.trim}});
 {{/vars}}
         }
     }

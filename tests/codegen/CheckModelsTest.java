@@ -9,18 +9,18 @@ import java.nio.file.Path;
 import java.util.List;
 
 /** Verify generated models against changed input schemas. */
-final class VerifyBindingsTest {
+final class CheckModelsTest {
     private final JsonNode spec;
     private final String models;
 
-    private VerifyBindingsTest(JsonNode spec, String models) {
+    private CheckModelsTest(JsonNode spec, String models) {
         this.spec = spec;
         this.models = models;
     }
 
     private void reject(JsonNode changed, String message) {
         try {
-            VerifyBindings.verify(changed, models);
+            CheckModels.checkDocument(changed, models);
         } catch (IllegalArgumentException error) {
             if (error.getMessage().contains(message)) {
                 return;
@@ -28,6 +28,31 @@ final class VerifyBindingsTest {
             throw error;
         }
         throw new AssertionError("Expected " + message);
+    }
+
+    private void rejectField(String id, String pattern, String replacement, String message) {
+        var changed = models.replace(pattern, replacement);
+        if (changed.equals(models)) {
+            throw new AssertionError("Missing input for " + id);
+        }
+        new CheckModelsTest(spec, changed).reject(spec, message);
+    }
+
+    private void generatedModelFields() {
+        CheckModels.checkDocument(spec, models);
+        var retryable = "retryable = required(\"retryable\", BOOLEAN);";
+        var submission = "static final class Submission extends WireModel {";
+        rejectField("required-as-optional", retryable,
+                "retryable = optional(\"retryable\", BOOLEAN);", "Requiredness mismatch");
+        rejectField("optional-as-required", "optional(\"reason\"", "required(\"reason\"",
+                "Requiredness mismatch");
+        rejectField("missing-field", retryable, "", "Field count mismatch");
+        rejectField("extra-field", retryable, retryable + " extra = optional(\"extra\", TEXT);",
+                "Field count mismatch");
+        rejectField("duplicate-field", retryable, retryable + "\n            " + retryable,
+                "Duplicate field");
+        rejectField("duplicate-model", submission, submission + "\n    }\n    " + submission,
+                "Duplicate model Submission");
     }
 
     // schema-version
@@ -44,7 +69,7 @@ final class VerifyBindingsTest {
                 version.remove("type");
             }
             version.put("const", "1");
-            VerifyBindings.verify(changed, models);
+            CheckModels.checkDocument(changed, models);
             version.put("const", "2");
             reject(changed, message);
             version.put("const", 1);
@@ -93,14 +118,13 @@ final class VerifyBindingsTest {
     public static void main(String[] args) throws Exception {
         var spec = new ObjectMapper().readTree(Path.of(args[0]).toFile());
         var models = Files.readString(Path.of(args[1]));
-        var test = new VerifyBindingsTest(spec, models);
+        var test = new CheckModelsTest(spec, models);
+        test.generatedModelFields();
         for (var name : List.of("Submission", "ProviderReport", "AggregateReport",
                 "PolicyReport")) {
             test.schemaVersion(name);
         }
         test.probe("/healthz", "HealthResponse"); // probe-health
         test.probe("/readyz", "ReadyResponse"); // probe-ready
-        var duplicate = "    static final class Submission extends WireModel {\n    }\n";
-        new VerifyBindingsTest(spec, duplicate + models).reject(spec, "Duplicate model Submission");
     }
 }

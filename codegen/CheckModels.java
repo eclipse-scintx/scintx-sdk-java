@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
  * Check the actual generated decoder calls against the response schemas. Runs
  * in Java source-file mode using the pinned generator's Jackson classes.
  */
-final class VerifyBindings {
+final class CheckModels {
     // The client builds request bodies and handles HTTP problems separately.
     private static final Set<String> HANDWRITTEN = Set.of("SubmissionCreate", "ProblemDetails");
     private static final Set<String> VERSIONED = Set.of("Submission", "ProviderReport",
@@ -30,7 +30,7 @@ final class VerifyBindings {
 
     private final Map<String, Map<String, Field>> models = new HashMap<>();
 
-    private VerifyBindings(String output) {
+    private CheckModels(String output) {
         var model = MODEL.matcher(output);
         while (model.find()) {
             var fields = new HashMap<String, Field>();
@@ -55,7 +55,7 @@ final class VerifyBindings {
         return required;
     }
 
-    private static void verifySchemaVersions(JsonNode schemas) {
+    private static void checkSchemaVersions(JsonNode schemas) {
         // The runtime accepts only "1" for both typed and untyped constants.
         for (var name : VERSIONED) {
             var schema = schemas.path(name);
@@ -70,7 +70,7 @@ final class VerifyBindings {
         }
     }
 
-    private void verify(String name, JsonNode schema) {
+    private void checkModel(String name, JsonNode schema) {
         var fields = models.get(name);
         if (fields == null || !schema.path("properties").isObject()) {
             throw new IllegalArgumentException("Unmapped response model " + name);
@@ -129,7 +129,7 @@ final class VerifyBindings {
             if (!decoder.endsWith("::new")) {
                 return false;
             }
-            verify(decoder.substring(0, decoder.length() - 5), schema);
+            checkModel(decoder.substring(0, decoder.length() - 5), schema);
             return true;
         }
         if (schema.path("additionalProperties").isObject()) {
@@ -140,12 +140,7 @@ final class VerifyBindings {
         return decoder.equals("OBJECT");
     }
 
-    public static void main(String[] args) throws Exception {
-        var spec = new ObjectMapper().readTree(Path.of(args[0]).toFile());
-        verify(spec, Files.readString(Path.of(args[1])));
-    }
-
-    private static void requireProbe(JsonNode paths, String route, String id) {
+    private static void checkProbe(JsonNode paths, String route, String id) {
         var operation = paths.path(route).path("get");
         var schema = operation.at(RESPONSE_SCHEMA);
         if (!id.equals(operation.path("operationId").textValue())
@@ -156,26 +151,32 @@ final class VerifyBindings {
         }
     }
 
-    static void verify(JsonNode spec, String output) {
+    static void checkDocument(JsonNode spec, String output) {
         var schemas = spec.required("components").required("schemas");
-        verifySchemaVersions(schemas);
-        var bindings = new VerifyBindings(output);
+        checkSchemaVersions(schemas);
+        var bindings = new CheckModels(output);
         schemas.fieldNames().forEachRemaining(name -> {
             if (!HANDWRITTEN.contains(name)) {
-                bindings.verify(name, schemas.required(name));
+                bindings.checkModel(name, schemas.required(name));
             }
         });
         var paths = spec.path("paths");
-        requireProbe(paths, "/healthz", "health");
-        requireProbe(paths, "/readyz", "ready");
+        checkProbe(paths, "/healthz", "health");
+        checkProbe(paths, "/readyz", "ready");
         for (var path : paths) {
             var operation = path.path("get");
             var response = operation.at(RESPONSE_SCHEMA);
             if (response.has("properties")) {
                 var id = operation.required("operationId").asText();
-                bindings.verify(Character.toUpperCase(id.charAt(0)) + id.substring(1) + "Response",
+                bindings.checkModel(
+                        Character.toUpperCase(id.charAt(0)) + id.substring(1) + "Response",
                         response);
             }
         }
+    }
+
+    public static void main(String[] args) throws Exception {
+        var spec = new ObjectMapper().readTree(Path.of(args[0]).toFile());
+        checkDocument(spec, Files.readString(Path.of(args[1])));
     }
 }
