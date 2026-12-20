@@ -20,7 +20,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 
 # Compile against the same pinned generator JAR used to produce the models.
 cp "$jar" "$tmp/openapi-generator-cli-7.28.0.jar"
-sed 's/\r$//' "$spec" > "$tmp/scintx.openapi.yaml"
+sed 's/\r$//' "$spec" > "$tmp/scintx.openapi.json"
 if command -v sha256sum >/dev/null; then
     (cd "$tmp" && sha256sum -c "$root/codegen/inputs.sha256")
 else
@@ -33,4 +33,4 @@ classpath="$tmp:$jar"
 if command -v cygpath >/dev/null; then
     classpath="$(cygpath -w "$tmp");$(cygpath -w "$jar")"
 fi
-java -Dfile.encoding=UTF-8 -cp "$classpath" CheckModelsTest "$tmp/scintx.openapi.yaml" "$models"
+java -Dfile.encoding=UTF-8 -cp "$classpath" CheckModelsTest "$tmp/scintx.openapi.json" "$models"
