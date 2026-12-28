@@ -21,9 +21,10 @@ The gateway it talks to is developed at https://github.com/eclipse-scintx/scintx
 The regular JAR uses Jackson via Maven. The `all` classifier additionally
 bundles the Jackson modules listed in [DEPENDENCIES](DEPENDENCIES).
 Its `META-INF/LICENSE` and `META-INF/NOTICE` retain the SDK and Jackson
-texts. Jackson Core's embedded parser also supplies
-`META-INF/FastDoubleParser-LICENSE`, `META-INF/FastDoubleParser-NOTICE`
-and `META-INF/thirdparty-LICENSE`.
+texts. Jackson Core includes FastDoubleParser and Schubfach. Their
+license terms are in `META-INF/FastDoubleParser-LICENSE`,
+`META-INF/FastDoubleParser-ThirdParty-LICENSE` and
+`META-INF/Schubfach-LICENSE`.
 
 ## Development provenance
 
