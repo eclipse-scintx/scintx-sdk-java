@@ -396,6 +396,8 @@ class GatewayHttpTest extends ClientTestSupport {
             } else if (redirect.get() == 0) {
                 e.sendResponseHeaders(200, 100);
                 e.getResponseBody().write('{');
+                // Deliver a partial body before disconnecting so the JDK sees the response.
+                e.getResponseBody().flush();
             } else {
                 e.getResponseHeaders().set("Location", "/unexpected");
                 reply(e, redirect.get(), ScintxClient.jsonMapper().createObjectNode());

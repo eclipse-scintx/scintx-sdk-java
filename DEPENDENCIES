@@ -5,13 +5,13 @@
 #
 # Runtime
 #
-maven/mavencentral/com.fasterxml.jackson.core/jackson-databind/2.18.3 | Apache-2.0
-maven/mavencentral/com.fasterxml.jackson.core/jackson-core/2.18.3 | Apache-2.0 (via jackson-databind)
-maven/mavencentral/com.fasterxml.jackson.core/jackson-annotations/2.18.3 | Apache-2.0 (via jackson-databind)
+maven/mavencentral/com.fasterxml.jackson.core/jackson-databind/2.18.13 | Apache-2.0
+maven/mavencentral/com.fasterxml.jackson.core/jackson-core/2.18.13 | Apache-2.0 AND MIT (via jackson-databind)
+maven/mavencentral/com.fasterxml.jackson.core/jackson-annotations/2.18.13 | Apache-2.0 (via jackson-databind)
 #
-# Jackson Core embeds FastDoubleParser. Its META-INF/FastDoubleParser-NOTICE
-# identifies MIT content and derived sources. Check that notice together with
-# FastDoubleParser-LICENSE and thirdparty-LICENSE during IP review.
+# Jackson Core includes FastDoubleParser and Schubfach (MIT). Review
+# META-INF/FastDoubleParser-LICENSE, META-INF/FastDoubleParser-ThirdParty-LICENSE
+# and META-INF/Schubfach-LICENSE for the MIT and Boost 1.0 terms.
 #
 # Build and test only (pom.xml)
 #

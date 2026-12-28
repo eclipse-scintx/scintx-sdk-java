@@ -1,0 +1,191 @@
+# Copyright (c) 2026 Contributors to the Eclipse Foundation
+# SPDX-License-Identifier: EPL-2.0
+
+name: SDK CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        jdk: ['17', '21', '25']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.jdk }}
+          cache: maven
+      - name: Test and verify packages
+        run: |
+          mvn -B verify -ntp -Dmaven.compiler.showWarnings=true -Dmaven.compiler.failOnWarning=true
+      - name: Load the shaded JAR without a Maven classpath
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/Consumer.java" <<'JAVA'
+          import org.eclipse.scintx.sdk.Scintx;
+          import org.eclipse.scintx.sdk.ScintxClient;
+          class Consumer {
+              public static void main(String[] args) throws Exception {
+                  if (!args[0].equals(Scintx.VERSION)) throw new AssertionError(Scintx.VERSION);
+                  ScintxClient.jsonMapper().readTree("{}");
+              }
+          }
+          JAVA
+          jar=(target/*-all.jar)
+          version=${jar[0]#target/scintx-sdk-}
+          java -cp "${jar[0]}" "$RUNNER_TEMP/Consumer.java" "${version%-all.jar}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: results-${{ matrix.jdk }}
+          path: |
+            target/site/jacoco/
+            target/surefire-reports/
+
+  codegen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check whitespace in tracked sources
+        run: git diff --check "$(git hash-object -w -t tree /dev/null)" HEAD -- src tests examples scripts codegen
+      - name: Verify OpenAPI bindings and model checks
+        shell: bash
+        run: |
+          export OPENAPI_GENERATOR_JAR="$RUNNER_TEMP/openapi-generator-cli-7.28.0.jar"
+          curl --fail --silent --show-error --retry 3 -o "$OPENAPI_GENERATOR_JAR" \
+            https://repo.maven.apache.org/maven2/org/openapitools/openapi-generator-cli/7.28.0/openapi-generator-cli-7.28.0.jar
+          # The generator script verifies both input checksums before running the JAR.
+          bash scripts/generate.sh --spec codegen/scintx.openapi.json --check
+          bash tests/codegen/check-models.sh codegen/scintx.openapi.json .
+
+  native-reference:
+    name: Pinned gateway with synthetic providers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.10'
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Exercise the packaged SDK against the pinned gateway
+        run: bash tests/reference/run-integration.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: native-reference-logs
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            .reference/fixtures.log
+            .reference/gateway.log
+
+  official-compose:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build the standalone JAR
+        run: mvn -B -ntp package -DskipTests
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: eclipse-scintx/scintx
+          ref: e3398d1c2e1c63c383c04cc4ae1d3cf8ebcf0a3c
+          path: reference
+          persist-credentials: false
+      - name: Check the packaged example against PostgreSQL and recorded providers
+        shell: bash
+        env:
+          COMPOSE_PROJECT_NAME: sdk-${{ github.run_id }}-${{ github.run_attempt }}
+          SCINTX_COMPOSE_PORT: 127.0.0.1:18080
+          SCINTX_BASE_URL: http://127.0.0.1:18080
+        run: |
+          trap 'docker compose -f reference/compose.yaml down --volumes' EXIT
+          docker compose -f reference/compose.yaml up --build --wait --wait-timeout 120
+          java -cp target/*-all.jar examples/Assess.java | tee result.txt
+          grep -Eix 'submission-[^ ]+ completed' result.txt
+          grep -Fx 'osv (none)' result.txt
+          grep -Fx 'ossindex (none)' result.txt
+          grep -Fix 'satisfied complete' result.txt
+          test "$(wc -l < result.txt)" -eq 4
+
+  dependency-advisories:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Report reviewed advisories for the checked-in dependency versions
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          packages=$(awk -F'[/ ]' '/^maven\/mavencentral\// {print $3 ":" $4 "@" $5}' DEPENDENCIES | paste -sd,)
+          test -n "$packages"
+          gh api --method GET /advisories --paginate -f ecosystem=maven \
+            -f affects="$packages" -f is_withdrawn=false \
+            --jq '.[] | "::warning::\(.severity) dependency advisory \(.html_url)"'
+
+  platform-smoke:
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile the example against the standalone JAR
+        shell: bash
+        run: |
+          mvn -B -ntp package -DskipTests
+          javac --release 17 -cp target/*-all.jar -d target examples/Assess.java

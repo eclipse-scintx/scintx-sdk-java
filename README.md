@@ -20,7 +20,7 @@ mvn install
 
 The local Maven coordinates are `org.eclipse.scintx:scintx-sdk:0.0.1`.
 Use the regular JAR with its Maven dependencies. The supported Jackson
-baseline is 2.18.3, the version this SDK builds and tests with. Keep
+baseline is 2.18.13, the version this SDK builds and tests with. Keep
 `jackson-databind`, `jackson-core` and `jackson-annotations` aligned when
 managing versions in your application. The `all` JAR bundles Jackson
 under its original package names for standalone classpath use. Avoid
