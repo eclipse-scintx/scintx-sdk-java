@@ -33,3 +33,4 @@
   individual check findings. Reject ambiguous inputs and non-finite numbers.
 - Exercise the packaged client against the pinned gateway with recorded
   provider responses. Cover successful, partial and failed submissions.
+- Print each check's status and findings in the assessment example.

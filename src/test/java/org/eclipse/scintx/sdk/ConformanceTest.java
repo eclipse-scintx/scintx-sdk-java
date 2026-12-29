@@ -81,6 +81,8 @@ class ConformanceTest extends ClientTestSupport {
         var manifest = load("manifest.json");
         assertEquals("baseline-security", manifest.at("/policy/default/id").asText());
         int evaluated = 0;
+        int findingCitations = 0;
+        int runCitations = 0;
         for (JsonNode c : manifest.path("cases")) {
             if (!c.has("policyReport")) {
                 continue;
@@ -117,16 +119,26 @@ class ConformanceTest extends ClientTestSupport {
             assessment.submission().reports().forEach(r -> runs.add(r.providerRunId()));
             var rules = new ArrayList<>(policy.violations());
             rules.addAll(policy.annotations());
+            // Take the IDs from the wire. Each lookup must search only its own list.
+            for (var rule : report.get().path("violations")) {
+                assertTrue(policy.hasViolation(rule.required("id").asText()), name);
+                assertFalse(policy.hasAnnotation(rule.required("id").asText()), name);
+            }
+            for (var rule : report.get().path("annotations")) {
+                assertTrue(policy.hasAnnotation(rule.required("id").asText()), name);
+                assertFalse(policy.hasViolation(rule.required("id").asText()), name);
+            }
             for (var rule : rules) {
-                assertTrue(policy.hasViolation(rule.id()) || policy.hasAnnotation(rule.id()), name);
                 for (var match : rule.matches()) {
                     for (var ref : match.evidence()) {
                         if (ref.type() == RuleEvidenceType.FINDING) {
                             assertTrue(findings.contains(ref.provider() + "/" + ref.findingId()),
                                     name);
+                            findingCitations++;
                         } else if (ref.type() == RuleEvidenceType.PROVIDER_RUN) {
                             assertTrue(runs.contains(ref.providerRunId()), name);
                             assertNotEquals(null, ref.status(), name);
+                            runCitations++;
                         }
                     }
                 }
@@ -134,6 +146,9 @@ class ConformanceTest extends ClientTestSupport {
             evaluated++;
         }
         assertEquals(7, evaluated);
+        // An unrecognized evidence type would otherwise skip the checks above.
+        assertEquals(2, findingCitations);
+        assertEquals(3, runCitations);
     }
 
     @Test

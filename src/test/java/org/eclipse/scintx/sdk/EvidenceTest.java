@@ -264,6 +264,8 @@ class EvidenceTest extends ClientTestSupport {
         assertTrue(scan.findings().get(0).finding().hasKnownSeverity());
         assertFalse(second.finding().severityAtLeast(Severity.INFO));
         assertEquals("kept", second.finding().wire().path("futureField").textValue());
+        // Unfamiliar levels and unevaluated checks do not count towards the maximum.
+        assertEquals(Severity.CRITICAL, scan.highestSeverity().orElseThrow());
         assertTrue(scan.hasEvaluatedCheck("osv", "threats", "malware"));
         assertTrue(scan.findings().get(0).finding().severityAtLeast(Severity.MEDIUM));
         assertEquals(List.of("GET /proxy/v1/submissions/" + scan.id()), calls);
@@ -278,6 +280,7 @@ class EvidenceTest extends ClientTestSupport {
         var full = new Submission(clean);
         assertTrue(full.hasCompleteCoverage());
         assertTrue(full.findings().isEmpty());
+        assertTrue(full.highestSeverity().isEmpty());
         assertFalse(full.hasEvaluatedCheck("unknown-provider", "new-capability", "new-check"));
 
         var partial = (ObjectNode) load("cases/50-oss-401-partial.terminal.json");

@@ -17,6 +17,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.net.http.HttpConnectTimeoutException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -244,6 +245,35 @@ class PollingTest extends ClientTestSupport {
     }
 
     @Test
+    void pollDelaysGrowBetweenReads() throws Exception {
+        var arrivals = Collections.synchronizedList(new ArrayList<Long>());
+        start(e -> {
+            arrivals.add(System.nanoTime());
+            reply(e, 200, snapshot(arrivals.size() == 5 ? "completed" : "running"));
+        });
+        client.submissions().get(ID)
+                .waitForCompletion(new WaitOptions(Duration.ofSeconds(20), Duration.ofMillis(100)));
+        assertEquals(5, arrivals.size());
+        // Each arrival precedes the delay it causes, so load can only widen a gap.
+        // Allow for timer granularity below the expected delays.
+        var delays = List.of(100, 140, 196, 274);
+        for (int i = 0; i < delays.size(); i++) {
+            long gap = arrivals.get(i + 1) - arrivals.get(i);
+            assertTrue(gap >= delays.get(i) * 900_000L, "delay " + i + " was " + gap + " ns");
+        }
+    }
+
+    @Test
+    void initialPollDelayIsCapped() throws Exception {
+        start(e -> reply(e, 200, snapshot(calls.size() == 1 ? "running" : "completed")));
+        // An uncapped first delay would use up the whole deadline.
+        var wait = new WaitOptions(Duration.ofSeconds(20), Duration.ofHours(1));
+        assertEquals("completed",
+                client.submissions().get(ID).waitForCompletion(wait).statusText());
+        assertEquals(2, calls.size());
+    }
+
+    @Test
     void getRetryAfterDeadlineInterruptAndCallbackFailure() throws Exception {
         var mode = new AtomicReference<>("retry");
         start(e -> {
@@ -272,8 +302,10 @@ class PollingTest extends ClientTestSupport {
         mode.set("receipt");
         var receipt = client.submissions().create(new PurlArtifact(PURL));
         var seen = new ArrayList<Submission>();
-        var timed = assertThrows(PollTimeoutException.class, () -> receipt.waitForCompletion(
-                new WaitOptions(Duration.ofMillis(25), Duration.ofSeconds(1)), seen::add));
+        // The deadline shortens the poll delay, which would take two seconds on its own.
+        var timed = assertTimeout(Duration.ofMillis(1500),
+                () -> assertThrows(PollTimeoutException.class, () -> receipt.waitForCompletion(
+                        new WaitOptions(Duration.ofMillis(25), Duration.ofSeconds(2)), seen::add)));
         assertEquals(ID, timed.submissionId);
         assertEquals(receipt.acceptedSnapshot(), timed.submission);
         assertNotSame(receipt.acceptedSnapshot().wire(), timed.submission.wire());
