@@ -6,6 +6,9 @@ results, and retrieve the gateway's policy report.
 SDK version `0.0.1` requires JDK 17 or later and Maven 3.9.
 The standalone reference tests use the gateway's [`milestone-2` branch at `db4a774`](https://github.com/eclipse-scintx/scintx/tree/db4a774f411a93c08358ee10bc02ffe5f9503738),
 which stores a policy verdict and its evidence for each terminal submission.
+The `native-reference` CI job runs them. The `official-compose` job runs the
+packaged example against the gateway's Compose environment at [`e3398d1`](https://github.com/eclipse-scintx/scintx/tree/e3398d1c2e1c63c383c04cc4ae1d3cf8ebcf0a3c),
+whose OpenAPI document is the one this SDK is generated from.
 Each registry maps the verdict, evidence status and rule IDs to its own
 publication procedure.
 
@@ -46,6 +49,7 @@ Run this example after building the SDK with
 `java -cp target/scintx-sdk-0.0.1-all.jar examples/Assess.java`.
 
 ```java
+import java.util.TreeMap;
 import org.eclipse.scintx.sdk.Artifact.PurlArtifact;
 import org.eclipse.scintx.sdk.Config;
 import org.eclipse.scintx.sdk.ScintxClient;
@@ -60,14 +64,35 @@ class Assess {
             var result = client.assessments().evaluate(new PurlArtifact("pkg:npm/lodash@4.17.20"));
             System.out.println(result.submission().id() + " " + result.submission().status());
             for (var report : result.submission().reports()) {
-                var verdict = report.providerVerdict();
-                System.out
-                        .println(report.provider() + " " + (verdict != null ? verdict : "(none)"));
+                for (var capability : new TreeMap<>(report.capabilities()).entrySet()) {
+                    for (var check : new TreeMap<>(capability.getValue().checks()).entrySet()) {
+                        var findings = check.getValue().findings();
+                        System.out.println(report.provider() + " " + capability.getKey() + "/"
+                                + check.getKey() + " " + check.getValue().statusText() + " "
+                                + findings.size());
+                        for (var finding : findings) {
+                            System.out.println("  " + finding.id() + " " + finding.severity());
+                        }
+                    }
+                }
             }
             System.out.println(result.verdict() + " " + result.policyReport().evidenceStatus());
         }
     }
 }
+```
+
+For each check, the example prints its status and number of findings,
+followed by the ID and severity of each finding. With the gateway's
+recorded provider responses, the output ends with:
+
+```text
+osv threats/malware evaluated 0
+osv vulnerabilities/known-vulnerabilities evaluated 1
+  GHSA-35jh-r3h4-6jhm high
+ossindex vulnerabilities/known-vulnerabilities evaluated 1
+  CVE-2021-23337 high
+SATISFIED COMPLETE
 ```
 
 Read the status and verdict separately. A completed scan can violate policy.

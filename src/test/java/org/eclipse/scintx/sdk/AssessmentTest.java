@@ -99,7 +99,9 @@ class AssessmentTest extends ClientTestSupport {
     void assessmentReceiptPreserved() throws Exception {
         var mode = new AtomicInteger();
         var reads = new AtomicInteger();
+        var arrivals = Collections.synchronizedList(new ArrayList<Long>());
         start(e -> {
+            arrivals.add(System.nanoTime());
             if (e.getRequestMethod().equals("POST")) {
                 reads.set(0);
                 reply(e, 202, snapshot("accepted"));
@@ -111,7 +113,11 @@ class AssessmentTest extends ClientTestSupport {
             } else if (mode.get() == 1) {
                 reply(e, 200, ScintxClient.jsonMapper().createObjectNode());
             } else {
-                e.close();
+                // The JDK client replays a GET that got no response bytes, which would hide
+                // the SDK's own retry count. A partial body prevents that.
+                e.sendResponseHeaders(200, 100);
+                e.getResponseBody().write('{');
+                e.getResponseBody().flush();
             }
         });
         var seen = new ArrayList<Object>();
@@ -137,7 +143,13 @@ class AssessmentTest extends ClientTestSupport {
                     assertInstanceOf(ProtocolException.class, failure);
                 } else {
                     assertInstanceOf(TransportException.class, failure);
-                    assertTrue(reads.get() >= 4);
+                    // One running snapshot, then one failed read and its two retries.
+                    assertEquals(4, reads.get());
+                    // Each arrival precedes the wait it causes, so load can only widen a gap.
+                    // Allow for timer granularity below the 100 ms and 200 ms delays.
+                    int last = arrivals.size() - 1;
+                    assertTrue(arrivals.get(last - 1) - arrivals.get(last - 2) >= 90_000_000L);
+                    assertTrue(arrivals.get(last) - arrivals.get(last - 1) >= 180_000_000L);
                 }
             }
         }

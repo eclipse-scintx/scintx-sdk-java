@@ -17,6 +17,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.net.Authenticator;
 import java.net.CookieHandler;
+import java.net.NoRouteToHostException;
 import java.net.ProxySelector;
 import java.net.UnknownHostException;
 import java.net.http.HttpClient;
@@ -292,11 +293,17 @@ class GatewayHttpTest extends ClientTestSupport {
     void requestMetadata() throws Exception {
         assertThrows(IllegalArgumentException.class, () -> Config.builder("https://gateway.example")
                 .token("").timeout(Duration.ofSeconds(1)).maxRetries(0).build());
+        for (String token : List.of("local token", " local-token", "local\ttoken", "t\u00f6ken")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> Config.builder("https://gateway.example").token(token).build());
+        }
         var agent = new AtomicReference<String>();
+        var accept = new AtomicReference<String>();
         var multipart = new AtomicReference<String>();
         var hint = new AtomicReference<>("Sun, 06 Nov 1994 08:49:37 GMT");
         start(e -> {
             agent.set(e.getRequestHeaders().getFirst("User-Agent"));
+            accept.set(e.getRequestHeaders().getFirst("Accept"));
             if (e.getRequestMethod().equals("POST")) {
                 multipart
                         .set(new String(e.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
@@ -313,6 +320,7 @@ class GatewayHttpTest extends ClientTestSupport {
         assertEquals(expectedVersion, Scintx.VERSION);
         assertThrows(NoSuchFieldException.class, () -> ScintxClient.class.getField("VERSION"));
         assertEquals("scintx-java/" + expectedVersion, agent.get());
+        assertEquals("application/json", accept.get());
         assertTrue(multipart.get().contains("filename=\"sample%22file\""));
         assertEquals(Duration.ZERO, assertThrows(PolicyReportPendingException.class,
                 job::fetchPolicyReport).retryAfter);
@@ -450,11 +458,55 @@ class GatewayHttpTest extends ClientTestSupport {
                 () -> Config.local("https://user@gateway.example"));
         assertThrows(IllegalArgumentException.class, () -> Config.builder("https://gateway.example")
                 .timeout(Duration.ofSeconds(1)).maxRetries(6).build());
-        assertThrows(IllegalArgumentException.class,
-                () -> new ScintxClient(Config.local("https://gateway.example"),
-                        java.net.http.HttpClient.newBuilder()
-                                .followRedirects(java.net.http.HttpClient.Redirect.ALWAYS)
-                                .build()));
+        for (var policy : List.of(HttpClient.Redirect.ALWAYS, HttpClient.Redirect.NORMAL)) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> new ScintxClient(Config.local("https://gateway.example"),
+                            HttpClient.newBuilder().followRedirects(policy).build()));
+        }
+    }
+
+    @Test
+    void readRetryLimit() throws Exception {
+        var status = new AtomicInteger();
+        start(e -> {
+            e.getResponseHeaders().set("Retry-After", "0");
+            reply(e, status.get(),
+                    ScintxClient.jsonMapper().createObjectNode().put("title", "unavailable"));
+        });
+        var base = "http://127.0.0.1:" + server.getAddress().getPort() + "/proxy";
+        for (int retries : List.of(0, 2)) {
+            try (var sdk = new ScintxClient(Config.builder(base).maxRetries(retries).build())) {
+                for (int code : List.of(429, 502, 503, 504, 500, 501, 404)) {
+                    status.set(code);
+                    calls.clear();
+                    var error = assertThrows(HttpStatusException.class,
+                            sdk.submissions().get(ID)::fetch);
+                    assertEquals(code, error.status);
+                    boolean retryable = List.of(429, 502, 503, 504).contains(code);
+                    assertEquals(retryable ? retries + 1 : 1, calls.size(), "HTTP " + code);
+                }
+            }
+        }
+    }
+
+    @Test
+    void abandonedReadCancelsTheTransfer() throws Exception {
+        start(e -> reply(e, 200, snapshot("running")));
+        var config = Config.builder("http://127.0.0.1:" + server.getAddress().getPort() + "/proxy")
+                .maxRetries(0).build();
+        var http = new DispatchClient();
+        try (var sdk = new ScintxClient(config, http)) {
+            var handle = sdk.submissions().get(ID);
+            http.interruptWait = true;
+            var interrupted = assertThrows(PollInterruptedException.class, handle::fetch);
+            assertEquals(ID, interrupted.submissionId);
+            assertTrue(http.transfer.isCancelled());
+            http.interruptWait = false;
+            var expired = assertThrows(RequestTimeoutException.class, handle::fetch);
+            assertEquals(ID, expired.submissionId);
+            assertTrue(http.transfer.isCancelled());
+            assertEquals(2, http.attempts);
+        }
     }
 
     @Test
@@ -474,7 +526,7 @@ class GatewayHttpTest extends ClientTestSupport {
             assertNull(deadline.submissionId);
             assertNull(deadline.submission);
             assertEquals(0, http.attempts);
-            for (var error : List.of(new UnknownHostException(),
+            for (var error : List.of(new UnknownHostException(), new NoRouteToHostException(),
                     new SSLHandshakeException("certificate"))) {
                 http.failure = error;
                 var transport = assertThrows(TransportException.class, () -> api.create(input));
@@ -490,7 +542,7 @@ class GatewayHttpTest extends ClientTestSupport {
             assertEquals(http.failure, uncertain.getCause());
             assertNull(uncertain.submissionId);
             assertNull(uncertain.submission);
-            assertEquals(4, http.attempts);
+            assertEquals(5, http.attempts);
             assertTrue(calls.isEmpty());
 
             // The same exception types are inconclusive once the body has been sent.
@@ -504,7 +556,7 @@ class GatewayHttpTest extends ClientTestSupport {
                 assertNull(late.submissionId);
                 assertNull(late.submission);
             }
-            assertEquals(7, http.attempts);
+            assertEquals(8, http.attempts);
             assertEquals(java.util.Collections.nCopies(3, "POST /proxy/v1/submissions"), calls);
         }
         assertFalse(http.closed);
